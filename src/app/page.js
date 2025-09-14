@@ -1,103 +1,261 @@
-import Image from "next/image";
+"use client"
+import React, { useState, useEffect } from 'react';
+import { Modals } from './components/Modals';
+import { CreatePlanModal, PlansContent } from './components/Plans';
+import { DashboardContent } from './components/Dashboard';
+import { Header } from './components/Header';
+import { Sidebar } from './components/Sidebar';
+import { Login } from './components/Login';
+import { Signup } from './components/Signup';
+import { MessageBox } from './components/Sweetalert';
 
-export default function Home() {
+// API URL here
+const API_URL = process.env.NEXT_PUBLIC_API_URL || '';
+
+// Main App component
+const App = () => {
+  const [balance, setBalance] = useState(500.00);
+  const [plans, setPlans] = useState([]);
+  const [currentView, setCurrentView] = useState('dashboard');
+  const [selectedPlan, setSelectedPlan] = useState(null);
+  const [showCreatePlanModal, setShowCreatePlanModal] = useState(false);
+  const [showDepositModal, setShowDepositModal] = useState(false);
+  const [depositAmount, setDepositAmount] = useState('');
+  const [depositSource, setDepositSource] = useState('main_balance');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const [signupError, setSignupError] = useState('');
+  const [isLoginView, setIsLoginView] = useState(true);
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+
+  // Helper function to format currency
+  const formatCurrency = (amount) => {
+    return `USD ${Number(amount).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  };
+
+  // Fetch plans from the API on component load
+  useEffect(() => {
+    const fetchPlans = async () => {
+      setLoading(true);
+      setError(null);
+      try {
+        if (!API_URL) {
+          console.log("API_URL is empty, skipping fetch.");
+          return;
+        }
+        const response = await fetch(API_URL);
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        const data = await response.json();
+        setPlans(data);
+      } catch (e) {
+        console.error("Failed to fetch plans:", e);
+        setError(e.message);
+      } finally {
+        setLoading(false);
+      }
+    };
+    if (isLoggedIn) {
+      fetchPlans();
+    }
+  }, [isLoggedIn]);
+
+  const handleCreatePlan = async (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const newPlan = {
+      id: crypto.randomUUID(),
+      name: form.planName.value,
+      goalAmount: parseFloat(form.goalAmount.value),
+      currentAmount: 0,
+      transactions: [],
+    };
+
+    try {
+      if (!API_URL) {
+        setPlans([...plans, newPlan]);
+        console.log("API_URL is empty, adding plan to local state only.");
+      } else {
+        const response = await fetch(API_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(newPlan)
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        const createdPlan = await response.json();
+        setPlans([...plans, createdPlan]);
+      }
+      setShowCreatePlanModal(false);
+    } catch (e) {
+      console.error("Failed to create plan:", e);
+      setError("Failed to create plan.");
+    }
+  };
+
+  const handleDeposit = async (e) => {
+    e.preventDefault();
+    const amount = parseFloat(depositAmount);
+    if (isNaN(amount) || amount <= 0) return;
+
+    if (depositSource === 'main_balance') {
+      if (balance < amount) {
+        console.error("Insufficient funds in main balance.");
+        return;
+      }
+      setBalance(balance - amount);
+    }
+
+    const updatedPlans = plans.map(plan => {
+      if (plan.id === selectedPlan.id) {
+        const newTransaction = {
+          id: crypto.randomUUID(),
+          type: 'Deposit',
+          date: new Date().toLocaleDateString(),
+          amount: amount,
+          source: depositSource,
+        };
+        return {
+          ...plan,
+          currentAmount: plan.currentAmount + amount,
+          transactions: [...plan.transactions, newTransaction],
+        };
+      }
+      return plan;
+    });
+
+    try {
+      if (!API_URL) {
+        setPlans(updatedPlans);
+        setSelectedPlan(updatedPlans.find(p => p.id === selectedPlan.id));
+        console.log("API_URL is empty, updating plan in local state only.");
+      } else {
+        const response = await fetch(`${API_URL}/${selectedPlan.id}`, {
+          method: 'POST', 
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(updatedPlans.find(p => p.id === selectedPlan.id))
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP error! status: ${response.status}`);
+        }
+        const updatedPlan = await response.json();
+        setPlans(plans.map(p => p.id === updatedPlan.id ? updatedPlan : p));
+        setSelectedPlan(updatedPlan);
+      }
+      setShowDepositModal(false);
+      setDepositAmount('');
+    } catch (e) {
+      console.error("Failed to deposit:", e);
+      setError("Failed to deposit to plan.");
+    }
+  };
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const username = form.username.value;
+    const password = form.password.value;
+    if (username === 'admin' && password === 'admin') {
+      setIsLoggedIn(true);
+      setLoginError('');
+    } else {
+      setLoginError('Invalid username or password.');
+    }
+  };
+  
+  const handleSignup = (e) => {
+    e.preventDefault();
+    const form = e.target;
+    const username = form.username.value;
+    const email = form.email.value;
+    const password = form.password.value;
+    const confirmPassword = form.confirmPassword.value;
+
+    if (password !== confirmPassword) {
+      setSignupError('Passwords do not match.');
+      return;
+    }
+
+  
+    console.log('New user signed up:', { username, email, password });
+    
+    // Clear any previous errors and switch to the login view
+    setSignupError('');
+    setIsLoginView(true);
+  };
+
+  if (!isLoggedIn) {
+    if (isLoginView) {
+      return <Login handleLogin={handleLogin} onSwitchToSignup={() => setIsLoginView(false)} errorMessage={loginError} />;
+    } else {
+      return <Signup handleSignup={handleSignup} onSwitchToLogin={() => setIsLoginView(true)} errorMessage={signupError} />;
+    }
+  }
+
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.js
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    <div className="font-sans flex bg-gray-50 text-gray-800 min-h-screen">
+      <style>{`
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+          font-family: 'Inter', sans-serif;
+        }
+      `}</style>
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
+      <Sidebar
+        currentView={currentView}
+        setCurrentView={setCurrentView}
+        isSidebarOpen={isSidebarOpen}
+        setIsSidebarOpen={setIsSidebarOpen}
+      />
+      {isSidebarOpen && <div className="fixed inset-0 bg-black bg-opacity-50 z-40 md:hidden" onClick={() => setIsSidebarOpen(false)}></div>}
+      <div className="flex-1 flex flex-col p-4 md:p-6">
+        <Header
+          currentView={currentView}
+          selectedPlan={selectedPlan}
+          setIsSidebarOpen={setIsSidebarOpen}
+        />
+        {currentView === 'dashboard' && (
+          <DashboardContent
+            balance={balance}
+            formatCurrency={formatCurrency}
           />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
+        )}
+        {(currentView === 'plans' || currentView === 'plan-detail') && (
+          <PlansContent
+            plans={plans}
+            currentView={currentView}
+            setCurrentView={setCurrentView}
+            selectedPlan={selectedPlan}
+            setSelectedPlan={setSelectedPlan}
+            setShowCreatePlanModal={setShowCreatePlanModal}
+            setShowDepositModal={setShowDepositModal}
+            formatCurrency={formatCurrency}
+            loading={loading}
+            error={error}
           />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+        )}
+      </div>
+      <Modals
+        showCreatePlanModal={showCreatePlanModal}
+        setShowCreatePlanModal={setShowCreatePlanModal}
+        handleCreatePlan={handleCreatePlan}
+        showDepositModal={showDepositModal}
+        setShowDepositModal={setShowDepositModal}
+        handleDeposit={handleDeposit}
+        selectedPlan={selectedPlan}
+        depositAmount={depositAmount}
+        setDepositAmount={setDepositAmount}
+        depositSource={depositSource}
+        setDepositSource={setDepositSource}
+        balance={balance}
+        formatCurrency={formatCurrency}
+      />
     </div>
   );
-}
+};
+
+export default App;
